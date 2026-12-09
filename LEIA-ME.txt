@@ -1,0 +1,12 @@
+VALIDADOR DE FRETES — COMO PUBLICAR
+
+1. Extraia todos os arquivos deste ZIP.
+2. Envie o conteúdo da pasta para a raiz do repositório GitHub.
+3. No GitHub, abra Settings > Pages.
+4. Em Build and deployment, selecione Deploy from a branch.
+5. Escolha a branch main e a pasta /(root), depois Save.
+6. Aguarde a publicação e abra o endereço informado pelo GitHub Pages.
+
+A calculadora salva os parâmetros no navegador. O cálculo financeiro funciona sem internet depois do primeiro carregamento; a consulta de endereços/rotas exige internet.
+
+A consulta de rotas usa serviços públicos do OpenStreetMap e OSRM, sujeitos a limites de uso e disponibilidade. Confira sempre o trajeto e os pedágios.

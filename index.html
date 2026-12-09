@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101827"><link rel="manifest" href="manifest.webmanifest">
+<title>Validador de Fretes</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#0b1220;color:#eef3fb;font:16px system-ui,sans-serif}
+main{max-width:760px;margin:auto;padding:18px}.card{background:#141f30;border:1px solid #2b3b52;border-radius:16px;padding:16px;margin:14px 0}
+h1{font-size:25px;margin:8px 0}h2{font-size:18px;margin:0 0 12px;color:#d9e7f8}
+label{display:block;font-size:13px;color:#b8c7da;margin:10px 0 5px}input{width:100%;padding:12px;border-radius:9px;border:1px solid #42536c;background:#0d1726;color:white;font-size:16px}
+button{border:0;border-radius:10px;padding:12px 15px;background:#d6a94d;color:#171717;font-weight:700;font-size:15px;margin:7px 5px 0 0}
+.secondary{background:#30445f;color:white}.stop{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end;margin:10px 0}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.result{font-size:25px;font-weight:800;color:#f2c66d}.muted{color:#aab9cc;font-size:13px}.line{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid #2b3b52}
+@media(max-width:520px){.grid{grid-template-columns:1fr}}
+</style></head>
+<body><main>
+<h1>Validador de Fretes</h1><p class="muted">Calcule o custo real do trajeto completo, incluindo ida, paradas e retorno.</p>
+<section class="card"><h2>Rota</h2><div id="stops"></div><button class="secondary" onclick="addStop()">+ Adicionar parada</button><button onclick="route()">Calcular rota</button><div id="routeResult" class="muted"></div></section>
+<section class="card"><h2>Custos e parâmetros</h2>
+<div class="grid">
+<div><label>Consumo (km/L)</label><input id="consumption" type="number" value="11" step=".1"></div>
+<div><label>Preço diesel (R$/L)</label><input id="diesel" type="number" value="6.20" step=".01"></div>
+<div><label>Manutenção/desgaste (R$/km)</label><input id="wear" type="number" value=".45" step=".01"></div>
+<div><label>Pedágios (R$)</label><input id="tolls" type="number" value="0" step=".01"></div>
+<div><label>Taxa da plataforma (%)</label><input id="commission" type="number" value="0" step=".1"></div>
+<div><label>Taxa mínima de saída (R$)</label><input id="baseFee" type="number" value="80" step="1"></div>
+<div><label>Lucro extra desejado (R$)</label><input id="profit" type="number" value="0" step="1"></div>
+<div><label>Valor oferecido pelo frete (R$)</label><input id="offer" type="number" value="110" step="1"></div>
+</div><button onclick="calculate()">Calcular frete</button></section>
+<section class="card"><h2>Resultado</h2><div id="result" class="muted">Informe a rota e calcule para ver os custos.</div></section>
+<p class="muted">As estimativas de rota usam serviços públicos do OpenStreetMap/OSRM e exigem internet. Confira sempre o trajeto e os pedágios antes de aceitar.</p>
+</main>
+<script>
+const stops=document.getElementById('stops');let km=0,minutes=0;
+function addStop(value=''){let d=document.createElement('div');d.className='stop';d.innerHTML='<div><label>Endereço / parada</label><input class="address" placeholder="Rua, número, cidade" value=""></div><button class="secondary" onclick="this.parentElement.remove()">Remover</button>';d.querySelector('input').value=value;stops.appendChild(d)}
+addStop('Osasco, SP');addStop('');addStop('');addStop('Osasco, SP');
+function val(id){return Number(document.getElementById(id).value)||0}
+async function route(){
+ const inputs=[...document.querySelectorAll('.address')], addresses=inputs.map(x=>x.value.trim()).filter(Boolean);
+ if(addresses.length<2){alert('Informe pelo menos dois endereços.');return}
+ const out=document.getElementById('routeResult');out.textContent='Localizando endereços e calculando rota...';
+ try{
+  let coords=[];
+  for(let a of addresses){
+   let u='https://nominatim.openstreetmap.org/search?format=json&limit=1&q='+encodeURIComponent(a);
+   let r=await fetch(u);let j=await r.json();if(!j.length)throw Error('Endereço não encontrado: '+a);
+   coords.push(j[0].lon+','+j[0].lat);await new Promise(res=>setTimeout(res,1100));
+  }
+  let url='https://router.project-osrm.org/route/v1/driving/'+coords.join(';')+'?overview=false';
+  let data=await (await fetch(url)).json();if(data.code!=='Ok')throw Error('Não foi possível montar a rota.');
+  km=data.routes[0].distance/1000;minutes=data.routes[0].duration/60;
+  out.textContent=`Distância total: ${km.toFixed(1)} km · Tempo estimado dirigindo: ${Math.round(minutes)} min`;
+  calculate();
+ }catch(e){out.textContent='Erro ao calcular rota: '+e.message+'. Confira os endereços e tente novamente.'}
+}
+function calculate(){
+ if(!km){document.getElementById('result').textContent='Calcule a rota primeiro.';return}
+ let fuel=km/Math.max(val('consumption'),.1)*val('diesel'),wear=km*val('wear'),tolls=val('tolls');
+ let rate=Math.min(Math.max(val('commission')/100,0),.95),offer=val('offer');
+ let costs=fuel+wear+tolls,net=offer*(1-rate)-costs;
+ let minimum=(fuel+wear+tolls+val('baseFee')+val('profit'))/(1-rate);
+ document.getElementById('result').innerHTML=
+ `<div class="line"><span>Distância total</span><b>${km.toFixed(1)} km</b></div>
+ <div class="line"><span>Combustível</span><b>R$ ${fuel.toFixed(2)}</b></div>
+ <div class="line"><span>Desgaste/manutenção</span><b>R$ ${wear.toFixed(2)}</b></div>
+ <div class="line"><span>Pedágios</span><b>R$ ${tolls.toFixed(2)}</b></div>
+ <div class="line"><span>Custos operacionais</span><b>R$ ${costs.toFixed(2)}</b></div>
+ <div class="line"><span>Saldo após custos e comissão</span><b>R$ ${net.toFixed(2)}</b></div>
+ <p class="muted">Preço mínimo recomendado, incluindo taxa de saída e lucro extra:</p><div class="result">R$ ${minimum.toFixed(2)}</div>
+ <p class="muted">${offer>=minimum?'A oferta atinge sua meta configurada.':'A oferta está abaixo da sua meta configurada.'}</p>`;
+}
+if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+</script></body></html>
