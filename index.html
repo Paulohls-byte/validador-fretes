@@ -1,22 +1,31 @@
 <!doctype html>
 <html lang="pt-BR">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#101827"><link rel="manifest" href="manifest.webmanifest">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101827">
+<link rel="manifest" href="manifest.webmanifest">
 <title>Validador de Fretes</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 <style>
 :root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#0b1220;color:#eef3fb;font:16px system-ui,sans-serif}
 main{max-width:760px;margin:auto;padding:18px}.card{background:#141f30;border:1px solid #2b3b52;border-radius:16px;padding:16px;margin:14px 0}
 h1{font-size:25px;margin:8px 0}h2{font-size:18px;margin:0 0 12px;color:#d9e7f8}
 label{display:block;font-size:13px;color:#b8c7da;margin:10px 0 5px}input{width:100%;padding:12px;border-radius:9px;border:1px solid #42536c;background:#0d1726;color:white;font-size:16px}
-button{border:0;border-radius:10px;padding:12px 15px;background:#d6a94d;color:#171717;font-weight:700;font-size:15px;margin:7px 5px 0 0}
+button{border:0;border-radius:10px;padding:12px 15px;background:#d6a94d;color:#171717;font-weight:700;font-size:15px;margin:7px 5px 0 0;cursor:pointer}
 .secondary{background:#30445f;color:white}.stop{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end;margin:10px 0}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.result{font-size:25px;font-weight:800;color:#f2c66d}.muted{color:#aab9cc;font-size:13px}.line{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid #2b3b52}
-@media(max-width:520px){.grid{grid-template-columns:1fr}}
-</style></head>
+#map{height:340px;border-radius:12px;border:1px solid #42536c;margin-top:12px;background:#0d1726}
+.map-note{font-size:12px;color:#aab9cc;margin:8px 0 0}
+.number-marker{background:#d6a94d;border:2px solid #fff;border-radius:50%;color:#171717;font-weight:800;text-align:center;line-height:28px;width:30px;height:30px;box-shadow:0 1px 5px #0008}
+@media(max-width:520px){.grid{grid-template-columns:1fr}main{padding:12px}}
+</style>
+</head>
 <body><main>
 <h1>Validador de Fretes</h1><p class="muted">Calcule o custo real do trajeto completo, incluindo ida, paradas e retorno.</p>
-<section class="card"><h2>Rota</h2><div id="stops"></div><button class="secondary" onclick="addStop()">+ Adicionar parada</button><button onclick="route()">Calcular rota</button><div id="routeResult" class="muted"></div></section>
+<section class="card"><h2>Rota</h2><div id="stops"></div><button class="secondary" onclick="addStop()">+ Adicionar parada</button><button onclick="route()">Calcular rota</button><div id="routeResult" class="muted"></div>
+<div id="mapWrap" hidden><div id="map"></div><p class="map-note">Mapa ilustrativo do percurso calculado. Confira os endereços e o caminho antes de iniciar a viagem.</p></div>
+</section>
 <section class="card"><h2>Custos e parâmetros</h2>
 <div class="grid">
 <div><label>Consumo (km/L)</label><input id="consumption" type="number" value="11" step=".1"></div>
@@ -29,52 +38,52 @@ button{border:0;border-radius:10px;padding:12px 15px;background:#d6a94d;color:#1
 <div><label>Valor oferecido pelo frete (R$)</label><input id="offer" type="number" value="110" step="1"></div>
 </div><button onclick="calculate()">Calcular frete</button></section>
 <section class="card"><h2>Resultado</h2><div id="result" class="muted">Informe a rota e calcule para ver os custos.</div></section>
-<p class="muted">As estimativas de rota usam serviços públicos do OpenStreetMap/OSRM e exigem internet. Confira sempre o trajeto e os pedágios antes de aceitar.</p>
+<p class="muted">As estimativas usam serviços públicos do OpenStreetMap/OSRM e exigem internet. O mapa usa OpenStreetMap. Confira sempre o trajeto e os pedágios antes de aceitar.</p>
 </main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script>
-const stops=document.getElementById('stops');let km=0,minutes=0;
+const stops=document.getElementById('stops');let km=0,minutes=0,map=null,routeLayer=null,markerLayer=null;
 function addStop(value=''){let d=document.createElement('div');d.className='stop';d.innerHTML='<div><label>Endereço / parada</label><input class="address" placeholder="Rua, número, cidade" value=""></div><button class="secondary" onclick="this.parentElement.remove()">Remover</button>';d.querySelector('input').value=value;stops.appendChild(d)}
 addStop('Osasco, SP');addStop('');addStop('');addStop('Osasco, SP');
 function val(id){return Number(document.getElementById(id).value)||0}
 async function geocodeAddress(address){
-  // Busca principal: Photon (Komoot), sem chave de API.
-  try {
-    const url = 'https://photon.komoot.io/api/?limit=1&lang=pt&q=' + encodeURIComponent(address);
-    const response = await fetch(url);
-    if (!response.ok) throw new Error('Photon indisponível');
-    const data = await response.json();
-    const feature = data.features && data.features[0];
-    if (feature && feature.geometry && feature.geometry.coordinates) {
-      const [lon, lat] = feature.geometry.coordinates;
-      return {lon, lat, provider:'Photon'};
-    }
-  } catch(e) {}
-
-  // Alternativa: Nominatim (OpenStreetMap).
-  const url = 'https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=br&q=' + encodeURIComponent(address);
-  const response = await fetch(url);
-  if (!response.ok) throw new Error('Serviço alternativo indisponível');
-  const data = await response.json();
-  if (data.length) return {lon:Number(data[0].lon), lat:Number(data[0].lat), provider:'OpenStreetMap'};
-  throw new Error('Endereço não encontrado: ' + address);
+ try{
+  const url='https://photon.komoot.io/api/?limit=1&lang=pt&q='+encodeURIComponent(address);
+  const response=await fetch(url);if(!response.ok)throw new Error('Photon indisponível');
+  const data=await response.json(),feature=data.features&&data.features[0];
+  if(feature&&feature.geometry&&feature.geometry.coordinates){const [lon,lat]=feature.geometry.coordinates;return {lon,lat,provider:'Photon'}}
+ }catch(e){}
+ const url='https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=br&q='+encodeURIComponent(address);
+ const response=await fetch(url);if(!response.ok)throw new Error('Serviço alternativo indisponível');
+ const data=await response.json();if(data.length)return {lon:Number(data[0].lon),lat:Number(data[0].lat),provider:'OpenStreetMap'};
+ throw new Error('Endereço não encontrado: '+address);
 }
-
+function showMap(coords,geometry){
+ if(!window.L)throw new Error('Não foi possível carregar o mapa. Verifique sua conexão com a internet.');
+ document.getElementById('mapWrap').hidden=false;
+ if(!map){map=L.map('map');L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(map)}
+ if(routeLayer)map.removeLayer(routeLayer);if(markerLayer)map.removeLayer(markerLayer);
+ const latlngs=geometry.coordinates.map(c=>[c[1],c[0]]);
+ routeLayer=L.polyline(latlngs,{color:'#e6b84f',weight:5,opacity:.9}).addTo(map);
+ markerLayer=L.layerGroup().addTo(map);
+ coords.forEach((p,i)=>L.marker([p.lat,p.lon],{icon:L.divIcon({className:'',html:'<div class="number-marker">'+(i+1)+'</div>',iconSize:[30,30],iconAnchor:[15,15]})}).bindPopup('<b>Parada '+(i+1)+'</b><br>'+escapeHtml(p.address)).addTo(markerLayer));
+ map.fitBounds(routeLayer.getBounds(),{padding:[24,24]});setTimeout(()=>map.invalidateSize(),100);
+}
+function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 async function route(){
- const inputs=[...document.querySelectorAll('.address')], addresses=inputs.map(x=>x.value.trim()).filter(Boolean);
+ const inputs=[...document.querySelectorAll('.address')],addresses=inputs.map(x=>x.value.trim()).filter(Boolean);
  if(addresses.length<2){alert('Informe pelo menos dois endereços.');return}
  const out=document.getElementById('routeResult');out.textContent='Pesquisando endereços (Photon e, se necessário, OpenStreetMap)...';
  try{
-  let coords=[], providers=[];
-  for(let a of addresses){
-   const point=await geocodeAddress(a);
-   coords.push(point.lon+','+point.lat);
-   providers.push(point.provider);
-  }
-  let url='https://router.project-osrm.org/route/v1/driving/'+coords.join(';')+'?overview=false';
-  let data=await (await fetch(url)).json();if(data.code!=='Ok')throw Error('Não foi possível montar a rota.');
+  let coords=[],providers=[];
+  for(let a of addresses){const point=await geocodeAddress(a);coords.push({...point,address:a});providers.push(point.provider)}
+  let url='https://router.project-osrm.org/route/v1/driving/'+coords.map(p=>p.lon+','+p.lat).join(';')+'?overview=full&geometries=geojson';
+  const response=await fetch(url);if(!response.ok)throw Error('Serviço de rotas indisponível.');let data=await response.json();
+  if(data.code!=='Ok'||!data.routes||!data.routes.length)throw Error('Não foi possível montar a rota.');
   km=data.routes[0].distance/1000;minutes=data.routes[0].duration/60;
   out.textContent=`Distância total: ${km.toFixed(1)} km · Tempo estimado dirigindo: ${Math.round(minutes)} min · Busca: ${[...new Set(providers)].join(' + ')}`;
   calculate();
+  showMap(coords,data.routes[0].geometry);
  }catch(e){out.textContent='Erro ao calcular rota: '+e.message+'. Tente acrescentar bairro, cidade e estado ao endereço.'}
 }
 function calculate(){
