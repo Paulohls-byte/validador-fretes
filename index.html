@@ -19,10 +19,34 @@ button{border:0;border-radius:10px;padding:12px 15px;background:#d6a94d;color:#1
 .map-note{font-size:12px;color:#aab9cc;margin:8px 0 0}
 .number-marker{background:#d6a94d;border:2px solid #fff;border-radius:50%;color:#171717;font-weight:800;text-align:center;line-height:28px;width:30px;height:30px;box-shadow:0 1px 5px #0008}
 @media(max-width:520px){.grid{grid-template-columns:1fr}main{padding:12px}}
+
+.nav{display:flex;gap:8px;margin:16px 0;flex-wrap:wrap}
+.nav button{flex:1;min-width:140px;margin:0}
+.nav button.active{background:#f2c66d;color:#171717}
+.page[hidden]{display:none}
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+select{width:100%;padding:12px;border-radius:9px;border:1px solid #42536c;background:#0d1726;color:white;font-size:16px}
+.summary-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+.summary-box{background:#0d1726;border:1px solid #30445f;border-radius:12px;padding:12px}
+.summary-box .muted{display:block;margin-bottom:5px}
+.summary-value{font-size:19px;font-weight:800;color:#f2c66d;overflow-wrap:anywhere}
+.record{border:1px solid #30445f;border-radius:12px;padding:12px;margin:10px 0;background:#0d1726}
+.record-top{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.positive{color:#83d6a5}.negative{color:#ff9b9b}
+.small-button{font-size:12px;padding:8px 10px}
+@media(max-width:520px){.form-grid,.summary-grid{grid-template-columns:1fr}}
+
 </style>
 </head>
 <body><main>
 <h1>Validador de Fretes</h1><p class="muted">Calcule o custo real do trajeto completo, incluindo ida, paradas e retorno.</p>
+
+<nav class="nav" aria-label="Navegação principal">
+<button id="tabCalc" class="active" onclick="showPage('calc')">Calculadora</button>
+<button id="tabFinance" class="secondary" onclick="showPage('finance')">Controle Financeiro</button>
+</nav>
+<div id="calcPage" class="page">
+
 <section class="card"><h2>Rota</h2><div id="stops"></div><button class="secondary" onclick="addStop()">+ Adicionar parada</button><button onclick="route()">Calcular rota</button><div id="routeResult" class="muted"></div>
 <div id="mapWrap" hidden><div id="map"></div><p class="map-note">Mapa ilustrativo do percurso calculado. Confira os endereços e o caminho antes de iniciar a viagem.</p></div>
 </section>
@@ -38,11 +62,49 @@ button{border:0;border-radius:10px;padding:12px 15px;background:#d6a94d;color:#1
 <div><label>Valor oferecido pelo frete (R$)</label><input id="offer" type="number" value="110" step="1"></div>
 </div><button onclick="calculate()">Calcular frete</button></section>
 <section class="card"><h2>Resultado</h2><div id="result" class="muted">Informe a rota e calcule para ver os custos.</div></section>
+
+<section class="card">
+<h2>Registrar frete concluído</h2>
+<p class="muted">Registre somente depois de concluir o serviço. Os dados serão salvos neste navegador.</p>
+<div class="form-grid">
+<div><label>Plataforma / origem</label><select id="jobPlatform"><option>Particular</option><option>Lalamove</option><option>Outro aplicativo</option></select></div>
+<div><label>Valor recebido (R$)</label><input id="jobRevenue" type="number" min="0" step=".01" placeholder="Ex.: 180,00"></div>
+</div>
+<label>Observação (opcional)</label><input id="jobNotes" type="text" placeholder="Ex.: cliente, tipo de carga...">
+<button onclick="registerJob()">Registrar frete concluído</button>
+<p id="registerMessage" class="muted"></p>
+</section>
+</div>
+
+<div id="financePage" class="page" hidden>
+<section class="card">
+<h2>Resumo financeiro do mês</h2>
+<div class="summary-grid">
+<div class="summary-box"><span class="muted">Receita</span><div id="monthRevenue" class="summary-value">R$ 0,00</div></div>
+<div class="summary-box"><span class="muted">Despesas</span><div id="monthExpenses" class="summary-value">R$ 0,00</div></div>
+<div class="summary-box"><span class="muted">Resultado líquido</span><div id="monthNet" class="summary-value">R$ 0,00</div></div>
+</div>
+<div class="line"><span>Fretes concluídos no mês</span><b id="monthCount">0</b></div>
+</section>
+<section class="card">
+<h2>Histórico de fretes</h2>
+<label>Filtrar histórico</label><input id="historyFilter" type="search" placeholder="Buscar plataforma, rota ou observação..." oninput="renderFinance()">
+<div id="historyList" class="muted">Nenhum frete registrado ainda.</div>
+<div class="nav">
+<button class="secondary" onclick="exportBackup()">Exportar backup</button>
+<button class="secondary" onclick="exportCSV()">Exportar CSV</button>
+</div>
+<label>Restaurar backup (.json)</label><input id="backupFile" type="file" accept="application/json" onchange="importBackup(event)">
+<p class="muted">Os registros ficam salvos apenas neste navegador/aparelho. Exporte o backup para transferir ou proteger seus dados.</p>
+</section>
+</div>
+
 <p class="muted">As estimativas usam serviços públicos do OpenStreetMap/OSRM e exigem internet. O mapa usa OpenStreetMap. Confira sempre o trajeto e os pedágios antes de aceitar.</p>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-const stops=document.getElementById('stops');let km=0,minutes=0,map=null,routeLayer=null,markerLayer=null;
+const stops=document.getElementById('stops');let km=0,minutes=0,map=null,routeLayer=null,markerLayer=null,lastCalc=null;
+const STORAGE_KEY='validadorFretesJobsV1';
 function addStop(value=''){let d=document.createElement('div');d.className='stop';d.innerHTML='<div><label>Endereço / parada</label><input class="address" placeholder="Rua, número, cidade" value=""></div><button class="secondary" onclick="this.parentElement.remove()">Remover</button>';d.querySelector('input').value=value;stops.appendChild(d)}
 addStop('Osasco, SP');addStop('');addStop('');addStop('Osasco, SP');
 function val(id){return Number(document.getElementById(id).value)||0}
@@ -107,6 +169,7 @@ function calculate(){
  let fuel=km/Math.max(val('consumption'),.1)*val('diesel'),wear=km*val('wear'),tolls=val('tolls');
  let rate=Math.min(Math.max(val('commission')/100,0),.95),offer=val('offer');
  let costs=fuel+wear+tolls,net=offer*(1-rate)-costs;
+ lastCalc={km,fuel,wear,tolls,commission:rate,costs};
  let minimum=(fuel+wear+tolls+val('baseFee')+val('profit'))/(1-rate);
  document.getElementById('result').innerHTML=
  `<div class="line"><span>Distância total</span><b>${km.toFixed(1)} km</b></div>
@@ -118,5 +181,103 @@ function calculate(){
  <p class="muted">Preço mínimo recomendado, incluindo taxa de saída e lucro extra:</p><div class="result">R$ ${minimum.toFixed(2)}</div>
  <p class="muted">${offer>=minimum?'A oferta atinge sua meta configurada.':'A oferta está abaixo da sua meta configurada.'}</p>`;
 }
+
+function showPage(page){
+ const calc=page==='calc';
+ document.getElementById('calcPage').hidden=!calc;
+ document.getElementById('financePage').hidden=calc;
+ document.getElementById('tabCalc').classList.toggle('active',calc);
+ document.getElementById('tabCalc').classList.toggle('secondary',!calc);
+ document.getElementById('tabFinance').classList.toggle('active',!calc);
+ document.getElementById('tabFinance').classList.toggle('secondary',calc);
+ if(!calc)renderFinance();
+}
+function getJobs(){
+ try{return JSON.parse(localStorage.getItem(STORAGE_KEY)||'[]')}catch(e){return []}
+}
+function saveJobs(jobs){localStorage.setItem(STORAGE_KEY,JSON.stringify(jobs))}
+function money(n){return Number(n||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}
+function registerJob(){
+ const message=document.getElementById('registerMessage');
+ if(!km||!lastCalc){message.textContent='Primeiro calcule uma rota e os custos na Calculadora.';return}
+ const revenue=Number(document.getElementById('jobRevenue').value);
+ if(!Number.isFinite(revenue)||revenue<=0){message.textContent='Informe o valor recebido pelo frete.';return}
+ const addresses=[...document.querySelectorAll('.address')].map(x=>x.value.trim()).filter(Boolean);
+ const commissionCost=revenue*lastCalc.commission;
+ const expenses=lastCalc.costs+commissionCost;
+ const job={
+  id:Date.now(),date:new Date().toISOString(),
+  platform:document.getElementById('jobPlatform').value,
+  route:addresses,km:lastCalc.km,
+  revenue, fuel:lastCalc.fuel, wear:lastCalc.wear, tolls:lastCalc.tolls,
+  commission:commissionCost, expenses, net:revenue-expenses,
+  notes:document.getElementById('jobNotes').value.trim()
+ };
+ const jobs=getJobs();jobs.unshift(job);saveJobs(jobs);
+ document.getElementById('jobRevenue').value='';
+ document.getElementById('jobNotes').value='';
+ message.textContent='Frete registrado com sucesso!';
+ renderFinance();
+}
+function renderFinance(){
+ const jobs=getJobs(),now=new Date();
+ const monthJobs=jobs.filter(j=>{const d=new Date(j.date);return d.getMonth()===now.getMonth()&&d.getFullYear()===now.getFullYear()});
+ const sum=(arr,key)=>arr.reduce((a,j)=>a+Number(j[key]||0),0);
+ document.getElementById('monthRevenue').textContent=money(sum(monthJobs,'revenue'));
+ document.getElementById('monthExpenses').textContent=money(sum(monthJobs,'expenses'));
+ const net=sum(monthJobs,'net'),netEl=document.getElementById('monthNet');
+ netEl.textContent=money(net);netEl.className='summary-value '+(net>=0?'positive':'negative');
+ document.getElementById('monthCount').textContent=monthJobs.length;
+ const filter=(document.getElementById('historyFilter')?.value||'').toLowerCase();
+ const filtered=jobs.filter(j=>([j.platform,(j.route||[]).join(' '),j.notes||''].join(' ')).toLowerCase().includes(filter));
+ const list=document.getElementById('historyList');
+ if(!filtered.length){list.textContent=jobs.length?'Nenhum registro corresponde à busca.':'Nenhum frete registrado ainda.';return}
+ list.innerHTML=filtered.map(j=>{
+  const date=new Date(j.date).toLocaleDateString('pt-BR');
+  const routeText=(j.route||[]).map(escapeHtml).join(' → ');
+  return `<article class="record">
+   <div class="record-top"><b>${escapeHtml(j.platform)} · ${date}</b><b class="${j.net>=0?'positive':'negative'}">${money(j.net)}</b></div>
+   <p class="muted">${routeText||'Rota não informada'}</p>
+   <div class="line"><span>Distância</span><b>${Number(j.km).toFixed(1)} km</b></div>
+   <div class="line"><span>Receita</span><b>${money(j.revenue)}</b></div>
+   <div class="line"><span>Despesas totais</span><b>${money(j.expenses)}</b></div>
+   ${j.notes?`<p class="muted">${escapeHtml(j.notes)}</p>`:''}
+   <button class="secondary small-button" onclick="deleteJob(${Number(j.id)})">Excluir registro</button>
+  </article>`;
+ }).join('');
+}
+function deleteJob(id){
+ if(!confirm('Deseja excluir este registro?'))return;
+ saveJobs(getJobs().filter(j=>j.id!==id));renderFinance();
+}
+function exportBackup(){
+ const blob=new Blob([JSON.stringify({app:'Validador de Fretes',version:1,exportedAt:new Date().toISOString(),jobs:getJobs()},null,2)],{type:'application/json'});
+ downloadBlob(blob,'backup-validador-fretes.json');
+}
+function exportCSV(){
+ const jobs=getJobs();
+ const rows=[['Data','Plataforma','Rota','KM','Receita','Combustivel','Desgaste','Pedagios','Comissao','Despesas','Liquido','Observacao']];
+ jobs.forEach(j=>rows.push([new Date(j.date).toLocaleString('pt-BR'),j.platform,(j.route||[]).join(' -> '),j.km,j.revenue,j.fuel,j.wear,j.tolls,j.commission,j.expenses,j.net,j.notes||'']));
+ const csv='\uFEFF'+rows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(';')).join('\n');
+ downloadBlob(new Blob([csv],{type:'text/csv;charset=utf-8'}),'historico-fretes.csv');
+}
+function downloadBlob(blob,name){
+ const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();URL.revokeObjectURL(url);
+}
+function importBackup(event){
+ const file=event.target.files[0];if(!file)return;
+ const reader=new FileReader();
+ reader.onload=()=>{
+  try{
+   const data=JSON.parse(reader.result),jobs=Array.isArray(data)?data:data.jobs;
+   if(!Array.isArray(jobs))throw new Error('Formato inválido');
+   if(!confirm('A restauração substituirá o histórico atual deste navegador. Deseja continuar?'))return;
+   saveJobs(jobs);renderFinance();alert('Backup restaurado com sucesso.');
+  }catch(e){alert('Não foi possível ler esse backup. Selecione um arquivo JSON exportado pelo Validador de Fretes.')}
+  event.target.value='';
+ };
+ reader.readAsText(file);
+}
+
 if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
 </script></body></html>

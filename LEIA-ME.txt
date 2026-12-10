@@ -1,7 +1,17 @@
-VALIDADOR DE FRETES — ATUALIZAÇÃO DA BUSCA
+VALIDADOR DE FRETES — ATUALIZAÇÃO 1: CONTROLE FINANCEIRO
 
-Envie os arquivos deste pacote para a raiz do repositório GitHub, substituindo os arquivos existentes, e faça Commit changes.
+Esta atualização preserva a calculadora, busca de endereços e mapa da versão recebida.
 
-A busca tenta primeiro Photon (Komoot) e, se necessário, Nominatim (OpenStreetMap). O cálculo de rotas usa OSRM.
+Novidades:
+- Nova aba Controle Financeiro.
+- Registro manual de fretes concluídos.
+- Resumo mensal de receita, despesas, resultado líquido e quantidade de fretes.
+- Histórico com busca e exclusão de registros.
+- Exportação de backup JSON e histórico CSV.
+- Restauração de backup JSON.
 
-São serviços públicos gratuitos, sem chave de API, sujeitos a limites de uso e disponibilidade. A busca e o cálculo de rotas exigem internet. Confira os endereços e a rota antes de aceitar um frete.
+IMPORTANTE:
+Os registros ficam salvos no armazenamento local do navegador/aparelho. Exporte backups periodicamente.
+A atualização deve substituir index.html e sw.js na raiz do repositório GitHub.
+Não substitua manifest.webmanifest nem os ícones.
+Após o commit, aguarde o GitHub Pages publicar e atualize o site. Se a versão antiga continuar aparecendo, feche e abra novamente o site.
