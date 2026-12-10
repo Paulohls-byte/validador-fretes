@@ -59,6 +59,7 @@ select{width:100%;padding:12px;border-radius:9px;border:1px solid #42536c;backgr
 <div><label>Taxa da plataforma (%)</label><input id="commission" type="number" value="0" step=".1"></div>
 <div><label>Taxa mínima de saída (R$)</label><input id="baseFee" type="number" value="80" step="1"></div>
 <div><label>Lucro extra desejado (R$)</label><input id="profit" type="number" value="0" step="1"></div>
+<div><label>Reserva de emergência (% do lucro)</label><input id="emergencyPercent" type="number" min="0" max="100" value="10" step=".5"></div>
 <div><label>Valor oferecido pelo frete (R$)</label><input id="offer" type="number" value="110" step="1"></div>
 </div><button onclick="calculate()">Calcular frete</button></section>
 <section class="card"><h2>Resultado</h2><div id="result" class="muted">Informe a rota e calcule para ver os custos.</div></section>
@@ -81,8 +82,11 @@ select{width:100%;padding:12px;border-radius:9px;border:1px solid #42536c;backgr
 <h2>Resumo financeiro do mês</h2>
 <div class="summary-grid">
 <div class="summary-box"><span class="muted">Receita</span><div id="monthRevenue" class="summary-value">R$ 0,00</div></div>
-<div class="summary-box"><span class="muted">Despesas</span><div id="monthExpenses" class="summary-value">R$ 0,00</div></div>
-<div class="summary-box"><span class="muted">Resultado líquido</span><div id="monthNet" class="summary-value">R$ 0,00</div></div>
+<div class="summary-box"><span class="muted">Despesas operacionais</span><div id="monthExpenses" class="summary-value">R$ 0,00</div></div>
+<div class="summary-box"><span class="muted">Lucro antes da reserva</span><div id="monthNet" class="summary-value">R$ 0,00</div></div>
+<div class="summary-box"><span class="muted">Reserva manutenção</span><div id="monthMaintenance" class="summary-value">R$ 0,00</div></div>
+<div class="summary-box"><span class="muted">Reserva emergência</span><div id="monthEmergency" class="summary-value">R$ 0,00</div></div>
+<div class="summary-box"><span class="muted">Disponível após reserva</span><div id="monthAvailable" class="summary-value">R$ 0,00</div></div>
 </div>
 <div class="line"><span>Fretes concluídos no mês</span><b id="monthCount">0</b></div>
 </section>
@@ -169,7 +173,10 @@ function calculate(){
  let fuel=km/Math.max(val('consumption'),.1)*val('diesel'),wear=km*val('wear'),tolls=val('tolls');
  let rate=Math.min(Math.max(val('commission')/100,0),.95),offer=val('offer');
  let costs=fuel+wear+tolls,net=offer*(1-rate)-costs;
- lastCalc={km,fuel,wear,tolls,commission:rate,costs};
+ let emergencyPercent=Math.min(Math.max(val('emergencyPercent'),0),100);
+ let emergencyReserve=Math.max(net,0)*emergencyPercent/100;
+ let available=net-emergencyReserve;
+ lastCalc={km,fuel,wear,tolls,commission:rate,costs,emergencyPercent,emergencyReserve,available,net};
  let minimum=(fuel+wear+tolls+val('baseFee')+val('profit'))/(1-rate);
  document.getElementById('result').innerHTML=
  `<div class="line"><span>Distância total</span><b>${km.toFixed(1)} km</b></div>
@@ -177,7 +184,10 @@ function calculate(){
  <div class="line"><span>Desgaste/manutenção</span><b>R$ ${wear.toFixed(2)}</b></div>
  <div class="line"><span>Pedágios</span><b>R$ ${tolls.toFixed(2)}</b></div>
  <div class="line"><span>Custos operacionais</span><b>R$ ${costs.toFixed(2)}</b></div>
- <div class="line"><span>Saldo após custos e comissão</span><b>R$ ${net.toFixed(2)}</b></div>
+ <div class="line"><span>Lucro após custos e comissão</span><b>R$ ${net.toFixed(2)}</b></div>
+ <div class="line"><span>Reserva de emergência (${emergencyPercent.toFixed(1)}%)</span><b>R$ ${emergencyReserve.toFixed(2)}</b></div>
+ <div class="line"><span>Valor livre após reserva</span><b>R$ ${available.toFixed(2)}</b></div>
+ <p class="muted">A reserva é calculada sobre o lucro positivo, depois dos custos operacionais e da comissão. Se o resultado for negativo, a reserva fica em R$ 0,00.</p>
  <p class="muted">Preço mínimo recomendado, incluindo taxa de saída e lucro extra:</p><div class="result">R$ ${minimum.toFixed(2)}</div>
  <p class="muted">${offer>=minimum?'A oferta atinge sua meta configurada.':'A oferta está abaixo da sua meta configurada.'}</p>`;
 }
@@ -205,12 +215,17 @@ function registerJob(){
  const addresses=[...document.querySelectorAll('.address')].map(x=>x.value.trim()).filter(Boolean);
  const commissionCost=revenue*lastCalc.commission;
  const expenses=lastCalc.costs+commissionCost;
+ const net=revenue-expenses;
+ const emergencyPercent=Math.min(Math.max(Number(lastCalc.emergencyPercent||0),0),100);
+ const emergencyReserve=Math.max(net,0)*emergencyPercent/100;
+ const available=net-emergencyReserve;
  const job={
   id:Date.now(),date:new Date().toISOString(),
   platform:document.getElementById('jobPlatform').value,
   route:addresses,km:lastCalc.km,
   revenue, fuel:lastCalc.fuel, wear:lastCalc.wear, tolls:lastCalc.tolls,
-  commission:commissionCost, expenses, net:revenue-expenses,
+  commission:commissionCost, expenses, net,
+  emergencyPercent, emergencyReserve, available,
   notes:document.getElementById('jobNotes').value.trim()
  };
  const jobs=getJobs();jobs.unshift(job);saveJobs(jobs);
@@ -227,6 +242,11 @@ function renderFinance(){
  document.getElementById('monthExpenses').textContent=money(sum(monthJobs,'expenses'));
  const net=sum(monthJobs,'net'),netEl=document.getElementById('monthNet');
  netEl.textContent=money(net);netEl.className='summary-value '+(net>=0?'positive':'negative');
+ document.getElementById('monthMaintenance').textContent=money(sum(monthJobs,'wear'));
+ document.getElementById('monthEmergency').textContent=money(sum(monthJobs,'emergencyReserve'));
+ const available=sum(monthJobs,'available');
+ const availableEl=document.getElementById('monthAvailable');
+ availableEl.textContent=money(available);availableEl.className='summary-value '+(available>=0?'positive':'negative');
  document.getElementById('monthCount').textContent=monthJobs.length;
  const filter=(document.getElementById('historyFilter')?.value||'').toLowerCase();
  const filtered=jobs.filter(j=>([j.platform,(j.route||[]).join(' '),j.notes||''].join(' ')).toLowerCase().includes(filter));
@@ -240,7 +260,10 @@ function renderFinance(){
    <p class="muted">${routeText||'Rota não informada'}</p>
    <div class="line"><span>Distância</span><b>${Number(j.km).toFixed(1)} km</b></div>
    <div class="line"><span>Receita</span><b>${money(j.revenue)}</b></div>
-   <div class="line"><span>Despesas totais</span><b>${money(j.expenses)}</b></div>
+   <div class="line"><span>Despesas operacionais</span><b>${money(j.expenses)}</b></div>
+   <div class="line"><span>Reserva manutenção (incluída nas despesas)</span><b>${money(j.wear)}</b></div>
+   <div class="line"><span>Reserva emergência (${Number(j.emergencyPercent||0).toFixed(1)}%)</span><b>${money(j.emergencyReserve||0)}</b></div>
+   <div class="line"><span>Disponível após reserva</span><b>${money(j.available===undefined?j.net:j.available)}</b></div>
    ${j.notes?`<p class="muted">${escapeHtml(j.notes)}</p>`:''}
    <button class="secondary small-button" onclick="deleteJob(${Number(j.id)})">Excluir registro</button>
   </article>`;
@@ -256,8 +279,8 @@ function exportBackup(){
 }
 function exportCSV(){
  const jobs=getJobs();
- const rows=[['Data','Plataforma','Rota','KM','Receita','Combustivel','Desgaste','Pedagios','Comissao','Despesas','Liquido','Observacao']];
- jobs.forEach(j=>rows.push([new Date(j.date).toLocaleString('pt-BR'),j.platform,(j.route||[]).join(' -> '),j.km,j.revenue,j.fuel,j.wear,j.tolls,j.commission,j.expenses,j.net,j.notes||'']));
+ const rows=[['Data','Plataforma','Rota','KM','Receita','Combustivel','Reserva manutencao/desgaste','Pedagios','Comissao','Despesas operacionais','Lucro antes reserva emergencia','Percentual reserva emergencia','Reserva emergencia','Disponivel apos reserva','Observacao']];
+ jobs.forEach(j=>rows.push([new Date(j.date).toLocaleString('pt-BR'),j.platform,(j.route||[]).join(' -> '),j.km,j.revenue,j.fuel,j.wear,j.tolls,j.commission,j.expenses,j.net,j.emergencyPercent||0,j.emergencyReserve||0,j.available===undefined?j.net:j.available,j.notes||'']));
  const csv='\uFEFF'+rows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(';')).join('\n');
  downloadBlob(new Blob([csv],{type:'text/csv;charset=utf-8'}),'historico-fretes.csv');
 }
